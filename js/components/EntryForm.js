@@ -166,8 +166,25 @@ export class EntryForm extends HTMLElement {
             }
         };
 
+        const mainBtn = this.shadowRoot.getElementById('mainBtn');
+        const exitBtn = this.shadowRoot.getElementById('exitBtn');
+
+        // Ejecuta una accion del store mostrando el error de la API si falla.
+        const ejecutar = async (accion) => {
+            const botones = [mainBtn, exitBtn].filter(Boolean);
+            botones.forEach((boton) => (boton.disabled = true));
+            try {
+                const resultado = await accion();
+                if (resultado !== false) return this.clear();
+                botones.forEach((boton) => (boton.disabled = false));
+            } catch (error) {
+                this.showError(error?.message || t.api_error_generic);
+                botones.forEach((boton) => (boton.disabled = false));
+            }
+        };
+
         // Botón principal (registrar / actualizar)
-        this.shadowRoot.getElementById('mainBtn').onclick = () => {
+        mainBtn.onclick = () => {
             const tipo = tipoSelect.value;
             const nums = numsInput.value;
             const letters = lettersInput.value.toUpperCase();
@@ -178,7 +195,7 @@ export class EntryForm extends HTMLElement {
 
             const placa = buildPlate(tipo, nums, letters);
 
-            // Obtener servicios activos para validar duplicados
+            // Obtener servicios activos para validar duplicados (el servidor vuelve a validar)
             const activos = store.getActiveServices();
 
             if (isEdit) {
@@ -194,72 +211,53 @@ export class EntryForm extends HTMLElement {
                     );
                 }
 
-                store.updateService({ ...this._selected, placa, tipo });
-            } else {
-                const slot = parseInt(this.shadowRoot.getElementById('slot').value);
-
-                if (!slot || slot < 1 || slot > TOTAL_SLOTS) {
-                    return this.showError(t.form_error_slot_invalid.replace('{max}', TOTAL_SLOTS));
-                }
-
-                // Verificar si el slot ya está ocupado
-                const slotOcupado = activos.find((s) => parseInt(s.slot) === slot);
-                if (slotOcupado) {
-                    return this.showError(
-                        t.form_error_slot_occupied
-                            .replace('{slot}', slot)
-                            .replace('{placa}', slotOcupado.placa),
-                    );
-                }
-
-                // Verificar si la placa ya existe activa
-                const placaExiste = activos.find((s) => s.placa === placa);
-                if (placaExiste) {
-                    return this.showError(
-                        t.form_error_plate_duplicate
-                            .replace('{slot}', placaExiste.slot)
-                            .replace('{placa}', placa),
-                    );
-                }
-
-                store.addService({
-                    placa,
-                    tipo,
-                    slot,
-                    id: Date.now(),
-                    estado: 'activo',
-                    entrada: new Date().toISOString(),
-                });
+                return ejecutar(() => store.editarServicio(this._selected, { placa, tipo }));
             }
-            this.clear();
+
+            const slot = parseInt(this.shadowRoot.getElementById('slot').value);
+
+            if (!slot || slot < 1 || slot > TOTAL_SLOTS) {
+                return this.showError(t.form_error_slot_invalid.replace('{max}', TOTAL_SLOTS));
+            }
+
+            // Verificar si el slot ya está ocupado
+            const slotOcupado = activos.find((s) => parseInt(s.slot) === slot);
+            if (slotOcupado) {
+                return this.showError(
+                    t.form_error_slot_occupied
+                        .replace('{slot}', slot)
+                        .replace('{placa}', slotOcupado.placa),
+                );
+            }
+
+            // Verificar si la placa ya existe activa
+            const placaExiste = activos.find((s) => s.placa === placa);
+            if (placaExiste) {
+                return this.showError(
+                    t.form_error_plate_duplicate
+                        .replace('{slot}', placaExiste.slot)
+                        .replace('{placa}', placa),
+                );
+            }
+
+            return ejecutar(() => store.registrarIngreso({ placa, tipo, slot }));
         };
 
         // Botón cancelar
         const cancelBtn = this.shadowRoot.getElementById('cancelBtn');
         if (cancelBtn) cancelBtn.onclick = () => this.clear();
 
-        // Botón dar salida
-        const exitBtn = this.shadowRoot.getElementById('exitBtn');
+        // Botón dar salida: el cobro definitivo lo calcula el servidor
         if (exitBtn)
-            exitBtn.onclick = () => {
-                const salida = new Date();
-                const charge = calculateCharge(
-                    this._selected.entrada,
-                    salida,
-                    this._selected.tipo,
-                    store.getTypes(),
-                );
-                if (!charge) return this.showError(t.billing_rate_missing);
-
-                store.updateService({
-                    ...this._selected,
-                    estado: 'finalizado',
-                    total: charge.total,
-                    salida: salida.toISOString(),
-                    slot: null,
+            exitBtn.onclick = () =>
+                ejecutar(async () => {
+                    const finalizado = await store.darSalida(this._selected);
+                    if (!finalizado) {
+                        this.showError(t.billing_rate_missing);
+                        return false;
+                    }
+                    return true;
                 });
-                this.clear();
-            };
     }
 
     clear() {

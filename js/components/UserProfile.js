@@ -1,4 +1,3 @@
-import { almacen } from '../almacen.js';
 import { translations, getLang, setLang } from '../i18n.js';
 import { esDemo } from '../modo.js';
 import { store } from '../store.js';
@@ -40,7 +39,7 @@ export class UserProfile extends HTMLElement {
                     <div class="profile-header">
                         <div class="profile-avatar-big"></div>
                         <h2 id="displayName">${escapeHTML(user.nombre || t.profile_default_name)}</h2>
-                        <p class="profile-email" id="displayEmail">${escapeHTML(user.email || 'admin@slotspotmj.com')}</p>
+                        <p class="profile-email" id="displayEmail">${escapeHTML(user.email || '')}</p>
                     </div>
 
                     <div id="profileMsg" class="msg" style="display:none;"></div>
@@ -50,10 +49,11 @@ export class UserProfile extends HTMLElement {
                         <h3>${t.profile_personal_data}</h3>
                         
                         <label>${t.profile_name}</label>
-                        <input type="text" id="inputName" value="${escapeHTML(user.nombre)}" placeholder="${t.profile_placeholder_name}">
+                        <input type="text" id="inputName" value="${escapeHTML(user.nombre)}" placeholder="${t.profile_placeholder_name}" disabled>
                         
                         <label>${t.profile_email}</label>
-                        <input type="email" id="inputEmail" value="${escapeHTML(user.email)}" placeholder="${t.profile_placeholder_email}">
+                        <input type="email" id="inputEmail" value="${escapeHTML(user.email)}" placeholder="${t.profile_placeholder_email}" disabled>
+                        <p class="hint">${t.profile_managed_by_admin}</p>
                     </div>
 
                     <div class="settings-section">
@@ -90,7 +90,6 @@ export class UserProfile extends HTMLElement {
 
     setupEvents() {
         const t = translations[getLang()] || translations['es'];
-        const user = store.getUser();
 
         // Cerrar modal
         this.shadowRoot.getElementById('closeBtn').onclick = () => {
@@ -104,53 +103,39 @@ export class UserProfile extends HTMLElement {
             }
         };
 
-        // Guardar cambios
-        this.shadowRoot.getElementById('saveBtn').onclick = () => {
+        // Guardar cambios: contraseña en el servidor e idioma en este navegador
+        const saveBtn = this.shadowRoot.getElementById('saveBtn');
+        saveBtn.onclick = async () => {
             if (esDemo()) return this.showMsg('profileMsg', t.profile_demo_blocked, true);
 
-            const newName = this.shadowRoot.getElementById('inputName').value.trim();
-            const newEmail = this.shadowRoot.getElementById('inputEmail').value.trim();
-            const currentPass = this.shadowRoot.getElementById('inputCurrentPass').value;
-            const newPass = this.shadowRoot.getElementById('inputNewPass').value;
+            const currentPassInput = this.shadowRoot.getElementById('inputCurrentPass');
+            const newPassInput = this.shadowRoot.getElementById('inputNewPass');
+            const currentPass = currentPassInput.value;
+            const newPass = newPassInput.value;
             const newLang = this.shadowRoot.getElementById('langSelect').value;
 
-            // Validaciones
-            if (!newName) return this.showMsg('profileMsg', t.profile_invalid_name, true);
-            if (!newEmail) return this.showMsg('profileMsg', t.profile_invalid_email, true);
-            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) {
-                return this.showMsg('profileMsg', t.profile_invalid_email_format, true);
-            }
-
-            // Actualizar datos del usuario
-            const updatedUser = { ...user };
-            updatedUser.nombre = newName;
-            updatedUser.email = newEmail;
-
-            // Cambiar contraseña solo si se llenaron ambos campos
             if (currentPass || newPass) {
                 if (!currentPass)
                     return this.showMsg('profileMsg', t.profile_enter_current_password, true);
-                if (currentPass !== user.password)
-                    return this.showMsg('profileMsg', t.profile_invalid_current_password, true);
                 if (!newPass) return this.showMsg('profileMsg', t.profile_enter_new_password, true);
-                if (newPass.length < 4)
+                if (newPass.length < 8)
                     return this.showMsg('profileMsg', t.profile_invalid_new_password, true);
-                updatedUser.password = newPass;
+
+                saveBtn.disabled = true;
+                try {
+                    await store.cambiarPassword(currentPass, newPass);
+                } catch (error) {
+                    saveBtn.disabled = false;
+                    const mensaje =
+                        error?.codigo === 'credenciales_invalidas'
+                            ? t.profile_invalid_current_password
+                            : error?.message || t.api_error_generic;
+                    return this.showMsg('profileMsg', mensaje, true);
+                }
+                saveBtn.disabled = false;
+                currentPassInput.value = '';
+                newPassInput.value = '';
             }
-
-            // Guardar en localStorage
-            store.saveUser(updatedUser);
-
-            // Actualizar credenciales guardadas si "recordar" estaba activo
-            if (almacen.getItem('cp_saved_email')) {
-                almacen.setItem('cp_saved_email', updatedUser.email);
-            }
-
-            // Actualizar display
-            this.shadowRoot.getElementById('displayName').textContent = newName;
-            this.shadowRoot.getElementById('displayEmail').textContent = newEmail;
-            this.shadowRoot.getElementById('inputCurrentPass').value = '';
-            this.shadowRoot.getElementById('inputNewPass').value = '';
 
             this.showMsg('profileMsg', t.profile_saved_success);
 

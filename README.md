@@ -6,7 +6,7 @@
 
 **Propietario:** SlotSpot MJ  
 **Desarrolladora:** María José Montepeque Zet  
-**Tecnologías:** HTML5, CSS3, JavaScript (ES6 Modules), Web Components, localStorage
+**Tecnologías:** HTML5, CSS3, JavaScript (ES6 Modules), Web Components, API REST propia (FastAPI + PostgreSQL)
 **Herramientas de desarrollo:** ESLint, Prettier, EditorConfig, Vitest, GitHub Actions
 
 ---
@@ -33,7 +33,7 @@
 
 ## Características
 
-- **Login con autenticación** — validación de credenciales con opción de recordar sesión
+- **Login con autenticación** — cuentas reales en la API, con sesión por token y opción de recordar el correo
 - **Registro de vehículos** — con prefijo automático por tipo y validación de placa
 - **20 slots visuales** — con etiqueta del tipo de vehículo y estado ocupado/libre
 - **Cálculo automático de cobro** — basado en horas de permanencia × tarifa del tipo
@@ -42,7 +42,7 @@
 - **Validaciones completas** — slots duplicados, placas duplicadas, caracteres especiales
 - **Diseño responsive** — adaptado a móvil, tablet y escritorio
 - **Internacionalización** — soporte para Español e Inglés
-- **Persistencia con localStorage** — los datos se mantienen al recargar la página
+- **Datos en el servidor** — vehículos, cobros y reportes se guardan en PostgreSQL a través de la API; varias personas ven los mismos datos
 
 ---
 
@@ -146,17 +146,25 @@ Para insertarla en el portafolio, el `iframe` debe apuntar a `https://slotspotmj
 
 ## Credenciales de Acceso
 
-| Campo | Valor |
-|-------|-------|
-| **Email** | `admin@slotspotmj.com` |
-| **Contraseña** | `Admin123` |
+No hay usuarios ni contraseñas en el código. Las cuentas viven en la base de datos de la API:
 
-> **Nota:** Si los datos del usuario ya existen en tu localStorage de una sesión anterior, debes limpiar el almacenamiento local desde la consola del navegador:
-> ```javascript
-> localStorage.clear(); sessionStorage.clear(); location.reload();
-> ```
+- El primer administrador se crea en el servidor con `python -m app.cli crear-admin` (ver el README de [slotspot-mj](https://github.com/MariaJoseMontepequeZet/slotspot-mj)).
+- Después, un administrador crea las demás cuentas con `POST /api/usuarios`.
 
-Tambien puedes entrar sin escribir nada con **Probar la demo sin registrarte** (ver la seccion anterior).
+Para probar sin cuenta se usa **Probar la demo sin registrarte** (ver la sección anterior). La demo no usa la API.
+
+## Conexión con la API
+
+| Modo | De dónde salen los datos |
+|------|--------------------------|
+| Normal | De la API en `/api` (mismo dominio, Caddy la publica). `js/api.js` envía el token en cada petición |
+| Demo (`?demo=1`) | Del navegador, en claves `cp_demo_*`. Nunca llama a la API |
+
+- **Sesión:** el token se guarda en `sessionStorage` (`cp_token`), así que se cierra al cerrar la pestaña. Si la API responde 401, la aplicación vuelve al inicio de sesión.
+- **Cobro:** al dar salida, el total lo calcula el servidor con su propia hora y la tarifa vigente. El valor que muestra el formulario antes de cobrar es solo una estimación.
+- **Varios usuarios:** la vista se refresca cada 30 segundos y al volver a la pestaña. Si dos personas usan el mismo slot o la misma placa a la vez, la API rechaza la segunda y la aplicación muestra el mensaje.
+- **Perfil:** el nombre y el correo los cambia un administrador; cada persona puede cambiar su contraseña (mínimo 8 caracteres) y el idioma.
+- **Datos de la versión anterior:** la versión que guardaba todo en el navegador dejaba un usuario con contraseña en `cp_user`; ahora se borra al abrir la aplicación.
 
 ---
 
@@ -197,6 +205,7 @@ slotspot-mj-frontend/
 └── js/                         # Lógica de la aplicación
     ├── app.js                  # Controlador principal (Event Bus)
     ├── config.js               # Constantes compartidas (total de slots)
+    ├── api.js                  # Cliente de la API: token, peticiones y errores
     ├── almacen.js              # localStorage y sessionStorage que no se rompen si el navegador los bloquea
     ├── modo.js                 # Bandera del modo demo
     ├── demo.js                 # Datos de ejemplo, entrada y restablecimiento de la demo
@@ -252,11 +261,13 @@ Los datos ya no viajan por eventos: los componentes leen y escriben mediante `js
 
 #### `js/store.js` — Almacén Central de Datos
 
-Es la única puerta de acceso a `localStorage`. Crea los datos iniciales si no existen y expone:
+Es la única puerta de acceso a los datos. En modo normal guarda en memoria lo que devuelve la API; en la demo lee y escribe en `localStorage` (claves `cp_demo_*`). Expone:
 
 | Método | Descripción |
 |--------|-------------|
-| `init()` | Siembra tipos, servicios y usuario si faltan o son inválidos |
+| `init()` | En la demo siembra tipos, servicios y usuario si faltan o son inválidos |
+| `cargar()` | En modo normal trae usuario, tipos y servicios de la API |
+| `registrarIngreso()`, `editarServicio()`, `darSalida()`, `cambiarPassword()` | Acciones asíncronas que usan la API o, en la demo, el navegador |
 | `subscribe(fn)` | Registra un listener que se ejecuta tras cada cambio; devuelve la función para cancelarlo |
 | `getTypes()`, `getServices()`, `getActiveServices()`, `getFinishedServices()`, `getUser()` | Lecturas seguras |
 | `addService(s)`, `updateService(s)`, `saveUser(u)` | Escrituras que notifican a los suscriptores |
@@ -265,9 +276,9 @@ Si el JSON guardado está dañado, las lecturas devuelven un valor por defecto e
 
 | Clave | Contenido |
 |-------|-----------|
-| `cp_types` | Tipos de vehículo con código, nombre y tarifa |
-| `cp_services` | Array vacío de servicios |
-| `cp_user` | Usuario admin (`admin@slotspotmj.com` / `Admin123`) |
+| `cp_demo_types` | Tipos de vehículo de la demo con código, nombre y tarifa |
+| `cp_demo_services` | Servicios de la demo |
+| `cp_demo_user` | Visitante de la demo, sin contraseña |
 
 ---
 
@@ -337,7 +348,7 @@ Sistema de traducción con soporte para **Español** e **Inglés**. Funciones:
 
 Componente que se muestra al inicio de la aplicación. Características:
 
-- Lee credenciales desde `localStorage` (`cp_user`) para validar dinámicamente
+- Envía el correo y la contraseña a `POST /api/auth/login` y guarda el token en `sessionStorage`
 - **"Recordar mi correo"**: guarda solo el correo en `localStorage`. La contraseña nunca se guarda, y la clave antigua `cp_saved_pass` se elimina al abrir el login
 - Botón de **mostrar/ocultar contraseña**
 - Mensajes de error con **animación shake**
@@ -353,7 +364,7 @@ Barra superior que muestra:
 - **Contadores por tipo** de vehículo (Autos, Camionetas, Motos, Bicis, Scoots)
 - **Contador de Vacíos/Ocupados** — calculado como `20 - activos.length` (verde) y `activos.length` (rojo)
 - **Botones de navegación**: Inicio y Ganancias
-- **Botón de perfil** con el nombre del usuario (leído de `cp_user` en localStorage)
+- **Botón de perfil** con el nombre del usuario (leído de `GET /api/auth/yo`)
 
 **Problema resuelto:** El botón de perfil no funcionaba porque el texto "Administrador" estaba dentro de un `<strong>` que permitía selección de texto. Se reemplazó por un `<button>` unificado con `user-select: none` y `pointer-events: none` en los hijos.
 
@@ -432,12 +443,10 @@ Modal overlay con glassmorphism que permite:
 - **Cerrar sesión**: limpia `sessionStorage` y regresa al login
 
 Las validaciones incluyen:
-- Nombre no puede estar vacío
-- Correo debe ser un formato válido
-- Contraseña actual debe coincidir con la guardada
-- Nueva contraseña debe tener al menos 4 caracteres
+- Contraseña actual verificada por la API
+- Nueva contraseña de al menos 8 caracteres
 
-Los cambios se guardan en `localStorage` (`cp_user`) y se actualizan en toda la aplicación.
+El nombre y el correo se muestran pero no se editan aquí: los cambia un administrador.
 
 ---
 
@@ -529,11 +538,15 @@ Los cambios se guardan en `localStorage` (`cp_user`) y se actualizan en toda la 
 │         suscripciones)                        │
 └──────────────────────────────────────────────┘
 
+┌──── API (/api) en modo normal ───────────────┐
+│  /auth/login, /auth/yo, /auth/password        │
+│  /tipos, /slots, /servicios                   │
+│  /servicios/{id}/salida                       │
+└──────────────────────────────────────────────┘
+
 ┌──────────── localStorage ────────────────────┐
 │                                               │
-│  cp_user     → {nombre, email, password}      │
-│  cp_types    → [{codigo, nombre, tarifa}]     │
-│  cp_services → [{placa, tipo, slot, ...}]     │
+│  cp_demo_*   → datos de la demo               │
 │  cp_lang     → "es" | "en"                    │
 │  cp_saved_email → email guardado (opcional)    │
 │                                               │
@@ -548,7 +561,7 @@ Los cambios se guardan en `localStorage` (`cp_user`) y se actualizan en toda la 
 
 1. La aplicación abre con la página de login
 2. El usuario ingresa email y contraseña
-3. Se valida contra los datos en `localStorage` (`cp_user`)
+3. La API valida las credenciales y devuelve un token
 4. Si es correcto → se guarda en `sessionStorage` y se muestra el dashboard
 5. Si "Recordar mi correo" está activo → se guarda solo el correo en `localStorage`
 6. Si es incorrecto → se muestra mensaje de error con animación
@@ -563,21 +576,21 @@ Los cambios se guardan en `localStorage` (`cp_user`) y se actualizan en toda la 
 6. Al registrar se valida:
    - Que el slot no esté ocupado
    - Que la placa no esté ya registrada
-7. Si pasa validaciones → se guarda en `localStorage` y se refresca todo
+7. Si pasa validaciones → se envía a la API, que vuelve a validar, y se refresca todo
 
 ### Dar Salida (Cobro)
 
 1. Clic en un slot ocupado → se abre el formulario en modo edición
 2. Se muestra el total a cobrar: `horas_de_permanencia × tarifa_del_tipo`
-3. Clic en "Dar Salida (Cobrar)" → se marca como finalizado con fecha/hora de salida
+3. Clic en "Dar Salida (Cobrar)" → la API cierra el servicio y registra el pago con su propia hora
 4. El slot se libera y el pago se registra en el historial
 
 ### Perfil
 
 1. Clic en el botón de perfil (nombre + avatar) en la navegación
 2. Se abre un modal con los datos del usuario
-3. Se pueden editar: nombre, correo, contraseña e idioma
-4. Los cambios se guardan en `localStorage`
+3. Se pueden cambiar la contraseña (en la API) y el idioma
+4. El nombre y el correo los cambia un administrador
 5. Cerrar sesión → regresa al login
 
 ---
