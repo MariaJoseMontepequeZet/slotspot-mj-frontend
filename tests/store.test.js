@@ -141,7 +141,10 @@ describe('store en la demo (datos en el navegador)', () => {
             });
             expect(store.getActiveServices()).toHaveLength(1);
 
-            const editado = await store.editarServicio(ingreso, { placa: 'M-123ABC', tipo: 'Moto' });
+            const editado = await store.editarServicio(ingreso, {
+                placa: 'M-123ABC',
+                tipo: 'Moto',
+            });
             expect(store.getActiveServices()[0]).toMatchObject({ placa: 'M-123ABC', tipo: 'Moto' });
 
             const finalizado = await store.darSalida(editado);
@@ -265,9 +268,9 @@ describe('store con la API', () => {
 
     it('propaga el mensaje de error de la API', async () => {
         await store.cargar();
-        await expect(store.editarServicio({ id: 99 }, { placa: 'P-1', tipo: 'Moto' })).rejects.toThrow(
-            'No existe.',
-        );
+        await expect(
+            store.editarServicio({ id: 99 }, { placa: 'P-1', tipo: 'Moto' }),
+        ).rejects.toThrow('No existe.');
     });
 
     it('cerrarSesion borra el token y los datos en memoria', async () => {
