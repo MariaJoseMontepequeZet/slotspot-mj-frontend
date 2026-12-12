@@ -1,6 +1,6 @@
 import { almacen } from './almacen.js';
 import { api, borrarToken, getToken } from './api.js';
-import { calculateCharge } from './billing.js';
+import { REGLAS_INICIALES, calculateCharge, normalizarReglas } from './billing.js';
 import { esDemo } from './modo.js';
 import { readJSON } from './utils.js';
 
@@ -9,7 +9,7 @@ import { readJSON } from './utils.js';
 // - Normal: los datos vienen de la API. Aqui solo se guarda una copia en memoria
 //   para pintar la interfaz; la fuente de verdad es la base de datos.
 
-const NOMBRES = ['services', 'types', 'user'];
+const NOMBRES = ['services', 'types', 'user', 'reglas'];
 const clave = (nombre) => `${esDemo() ? 'cp_demo_' : 'cp_'}${nombre}`;
 const CLAVES_VIGILADAS = NOMBRES.flatMap((nombre) => [`cp_${nombre}`, `cp_demo_${nombre}`]);
 
@@ -32,18 +32,29 @@ const notify = () => listeners.forEach((listener) => listener());
 const isObject = (value) => value !== null && typeof value === 'object';
 const writeJSON = (key, value) => almacen.setItem(key, JSON.stringify(value));
 
-const remoto = { types: [], services: [], user: {} };
+const remoto = { types: [], services: [], user: {}, reglas: { ...REGLAS_INICIALES } };
 export const usaApi = () => !esDemo();
 
 window.addEventListener('storage', (event) => {
     if (esDemo() && (event.key === null || CLAVES_VIGILADAS.includes(event.key))) notify();
 });
 
+const comoMonto = (valor) =>
+    valor === null || valor === undefined ? null : Number(valor).toFixed(2);
+
 export const desdeApiTipo = (tipo) => ({
     codigo: tipo.codigo,
     nombre: tipo.nombre,
     tarifa: String(tipo.tarifa_hora),
+    tope: comoMonto(tipo.tope_diario),
 });
+
+export const desdeApiReglas = (reglas) =>
+    normalizarReglas({
+        gracia: reglas.gracia_minutos,
+        fraccion: reglas.fraccion_minutos,
+        cargo: reglas.cargo_boleto_perdido,
+    });
 
 export const desdeApiServicio = (s) => ({
     id: s.id,
@@ -56,6 +67,7 @@ export const desdeApiServicio = (s) => ({
     salida: s.salida,
     horas: s.horas,
     total: s.total === null || s.total === undefined ? undefined : Number(s.total).toFixed(2),
+    boletoPerdido: Number(s.cargo_boleto_perdido) > 0,
 });
 
 const codigoDeTipo = (nombre) =>
@@ -81,15 +93,32 @@ export const store = {
 
     async cargar() {
         if (!usaApi()) return;
-        const [user, tipos, servicios] = await Promise.all([
+        // Si la API todavia no tiene reglas de cobro (por ejemplo, durante un despliegue), la
+        // app sigue funcionando con las reglas iniciales, que cobran como antes.
+        const [user, tipos, servicios, reglas] = await Promise.all([
             api.yo(),
             api.tipos(),
             api.servicios(),
+            api.reglas().catch(() => null),
         ]);
         remoto.user = user;
         remoto.types = tipos.map(desdeApiTipo);
         remoto.services = servicios.map(desdeApiServicio);
+        remoto.reglas = reglas ? desdeApiReglas(reglas) : { ...REGLAS_INICIALES };
         notify();
+    },
+
+    // Vuelve a leer las reglas y las tarifas, que un administrador pudo cambiar desde
+    // otro equipo. Si falla, se queda con las que ya tenia.
+    async refrescarCobro() {
+        if (!usaApi()) return;
+        try {
+            const [tipos, reglas] = await Promise.all([api.tipos(), api.reglas()]);
+            remoto.types = tipos.map(desdeApiTipo);
+            remoto.reglas = desdeApiReglas(reglas);
+        } catch {
+            // Sin conexion o sin la API nueva: se cotiza con lo ultimo que se leyo.
+        }
     },
 
     cerrarSesion() {
@@ -97,6 +126,7 @@ export const store = {
         remoto.types = [];
         remoto.services = [];
         remoto.user = {};
+        remoto.reglas = { ...REGLAS_INICIALES };
     },
 
     tieneSesionApi: () => Boolean(getToken()),
@@ -133,6 +163,16 @@ export const store = {
 
     getFinishedServices() {
         return store.getServices().filter((s) => s.estado === 'finalizado');
+    },
+
+    getReglas() {
+        if (usaApi()) return remoto.reglas;
+        return normalizarReglas(readJSON(clave('reglas'), REGLAS_INICIALES));
+    },
+
+    // En la demo cualquiera puede probar la pantalla de cobro; con la API solo el administrador.
+    puedeEditarCobro() {
+        return !usaApi() || remoto.user?.rol === 'admin';
     },
 
     getUser() {
@@ -187,11 +227,23 @@ export const store = {
         return editado;
     },
 
+    // Lo que se cobraria si saliera ahora, con las reglas vigentes. null si no hay tarifa.
+    cotizar(servicio, boletoPerdido = false, ahora = new Date()) {
+        return calculateCharge(
+            servicio.entrada,
+            ahora,
+            servicio.tipo,
+            store.getTypes(),
+            store.getReglas(),
+            boletoPerdido,
+        );
+    },
+
     // Devuelve el servicio finalizado, o null si el tipo no tiene tarifa.
-    async darSalida(servicio) {
-        if (usaApi()) return reemplazarRemoto(await api.salida(servicio.id));
+    async darSalida(servicio, { boletoPerdido = false } = {}) {
+        if (usaApi()) return reemplazarRemoto(await api.salida(servicio.id, boletoPerdido));
         const salida = new Date();
-        const cobro = calculateCharge(servicio.entrada, salida, servicio.tipo, store.getTypes());
+        const cobro = store.cotizar(servicio, boletoPerdido, salida);
         if (!cobro) return null;
         const finalizado = {
             ...servicio,
@@ -200,9 +252,53 @@ export const store = {
             horas: cobro.hours,
             salida: salida.toISOString(),
             slot: null,
+            boletoPerdido,
         };
         store.updateService(finalizado);
         return finalizado;
+    },
+
+    async guardarReglas(reglas) {
+        const limpias = normalizarReglas(reglas);
+        if (usaApi()) {
+            remoto.reglas = desdeApiReglas(
+                await api.guardarReglas({
+                    gracia_minutos: limpias.gracia,
+                    fraccion_minutos: limpias.fraccion,
+                    cargo_boleto_perdido: limpias.cargo,
+                }),
+            );
+        } else {
+            writeJSON(clave('reglas'), limpias);
+        }
+        notify();
+        return store.getReglas();
+    },
+
+    // tope vacio o null quita el tope diario del tipo.
+    async cambiarTarifa(codigo, tarifa, tope) {
+        const tarifaTexto = Number(tarifa).toFixed(2);
+        const topeTexto =
+            tope === null || tope === undefined || String(tope).trim() === ''
+                ? null
+                : Number(tope).toFixed(2);
+        if (topeTexto !== null && !(Number(topeTexto) > 0)) {
+            throw new Error('El tope diario debe ser mayor que 0.');
+        }
+        if (usaApi()) {
+            const tipo = desdeApiTipo(await api.cambiarTarifa(codigo, tarifaTexto, topeTexto));
+            remoto.types = remoto.types.map((item) => (item.codigo === codigo ? tipo : item));
+        } else {
+            const tipos = store
+                .getTypes()
+                .map((item) =>
+                    item.codigo === codigo
+                        ? { ...item, tarifa: tarifaTexto, tope: topeTexto }
+                        : item,
+                );
+            writeJSON(clave('types'), tipos);
+        }
+        notify();
     },
 
     async cambiarPassword(actual, nueva) {
