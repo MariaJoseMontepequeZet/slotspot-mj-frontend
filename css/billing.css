@@ -1,0 +1,136 @@
+.billing-panel {
+    max-width: 820px;
+    margin: 0 auto;
+    color: white;
+}
+
+h2 {
+    color: #deff9a;
+    margin-bottom: 6px;
+}
+
+.intro,
+.hint,
+.example {
+    color: #b0a0ca;
+    font-size: 0.8rem;
+    line-height: 1.4;
+}
+
+.example {
+    color: #deff9a;
+    font-weight: 600;
+}
+
+.settings-section {
+    margin-top: 20px;
+    padding: 20px;
+    border-radius: 15px;
+    border: 1px solid rgba(157, 78, 221, 0.2);
+    background: rgba(255, 255, 255, 0.03);
+}
+
+.settings-section h3 {
+    color: #deff9a;
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    margin: 0 0 12px;
+}
+
+.rules-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 15px;
+}
+
+label {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 0.7rem;
+    color: #b0a0ca;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+label .hint {
+    text-transform: none;
+    letter-spacing: 0;
+}
+
+input,
+select {
+    padding: 10px 12px;
+    background: rgba(0, 0, 0, 0.4);
+    border: 1px solid rgba(157, 78, 221, 0.4);
+    border-radius: 10px;
+    color: white;
+    width: 100%;
+    box-sizing: border-box;
+    font-size: 16px;
+}
+
+.save-btn,
+.row-btn {
+    margin-top: 12px;
+    padding: 12px 18px;
+    background: linear-gradient(135deg, #9d4edd, #7b2cbf);
+    color: white;
+    border: none;
+    border-radius: 12px;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+.row-btn {
+    margin-top: 0;
+    padding: 9px 14px;
+}
+
+button:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+.table-wrap {
+    overflow-x: auto;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+th,
+td {
+    padding: 8px;
+    text-align: left;
+    border-bottom: 1px solid rgba(157, 78, 221, 0.15);
+}
+
+th {
+    color: #b0a0ca;
+    font-size: 0.7rem;
+    letter-spacing: 1px;
+}
+
+.msg {
+    padding: 10px 14px;
+    border-radius: 10px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-align: center;
+}
+
+.msg-success {
+    background: rgba(74, 222, 128, 0.15);
+    border: 1px solid rgba(74, 222, 128, 0.4);
+    color: #4ade80;
+}
+
+.msg-error {
+    background: rgba(248, 113, 113, 0.15);
+    border: 1px solid rgba(248, 113, 113, 0.5);
+    color: #f87171;
+}

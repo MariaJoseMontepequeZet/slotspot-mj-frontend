@@ -167,3 +167,20 @@ button:hover {
         font-size: 0.85rem;
     }
 }
+
+.lost-ticket {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.8rem;
+    text-transform: none;
+    letter-spacing: 0;
+    cursor: pointer;
+}
+
+.lost-ticket input {
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    accent-color: #ff4d4d;
+}

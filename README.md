@@ -36,7 +36,7 @@
 - **Login con autenticación** — cuentas reales en la API, con sesión por token y opción de recordar el correo
 - **Registro de vehículos** — con prefijo automático por tipo y validación de placa
 - **20 slots visuales** — con etiqueta del tipo de vehículo y estado ocupado/libre
-- **Cálculo automático de cobro** — basado en horas de permanencia × tarifa del tipo
+- **Reglas de cobro configurables** — minutos de gracia, cobro por fracción (5 a 60 minutos), tope diario por tipo y cargo por boleto perdido, editables por el administrador en la pantalla COBRO
 - **Reportes de ganancias** — con hora de entrada, salida, duración y total por vehículo
 - **Perfil editable** — cambio de nombre, correo, contraseña e idioma (ES/EN)
 - **Validaciones completas** — slots duplicados, placas duplicadas, caracteres especiales
@@ -98,12 +98,13 @@ Las pruebas viven en `tests/` y usan Vitest con jsdom, de modo que `localStorage
 
 | Archivo | Qué verifica |
 |---------|--------------|
-| `tests/billing.test.js` | Horas cobradas (0 minutos, 1 hora exacta, 1 hora y 1 ms, fechas inválidas), tarifas inválidas y totales sin errores de coma flotante |
+| `tests/billing.test.js` | Horas cobradas, tarifas inválidas, totales sin errores de coma flotante y los mismos casos de gracia, fracción, tope y boleto perdido que prueba la base de datos |
+| `tests/cobro-componentes.test.js` | Pantalla COBRO (guardar reglas, tarifas y topes, validar montos) y la casilla de boleto perdido al dar salida |
 | `tests/utils.test.js` | `escapeHTML` con etiquetas, comillas y cierre de atributos, y `readJSON` con datos dañados o de otro tipo |
 | `tests/plate.test.js` | Prefijos por tipo, saneamiento de dígitos y letras, lectura de placas existentes y validación |
 | `tests/store.test.js` | Siembra de datos, lecturas seguras, altas, ediciones, suscripciones y cambios desde otra pestaña |
 
-Los módulos con lógica (`billing.js`, `plate.js`, `store.js` y `utils.js`) tienen 100 % de cobertura. Los componentes de interfaz se verifican a mano en el navegador.
+Los módulos con lógica (`billing.js`, `plate.js`, `store.js` y `utils.js`) tienen 100 % de cobertura de líneas. La pantalla COBRO y la casilla de boleto perdido tienen pruebas con jsdom; el resto de los componentes se verifica a mano en el navegador.
 
 El workflow `.github/workflows/ci.yml` ejecuta ESLint, la verificación de formato y las pruebas en cada pull request hacia `dev` o `main` y en cada push a `dev`. Corre en los servidores de GitHub, no en el servidor propio, por lo que el código de un pull request nunca se ejecuta allí.
 
@@ -161,7 +162,8 @@ Para probar sin cuenta se usa **Probar la demo sin registrarte** (ver la secció
 | Demo (`?demo=1`) | Del navegador, en claves `cp_demo_*`. Nunca llama a la API |
 
 - **Sesión:** el token se guarda en `sessionStorage` (`cp_token`), así que se cierra al cerrar la pestaña. Si la API responde 401, la aplicación vuelve al inicio de sesión.
-- **Cobro:** al dar salida, el total lo calcula el servidor con su propia hora y la tarifa vigente. El valor que muestra el formulario antes de cobrar es solo una estimación.
+- **Cobro:** al dar salida, el total lo calcula el servidor con su propia hora, la tarifa y las reglas vigentes. El valor que muestra el formulario antes de cobrar es una estimación con el mismo cálculo. Si hay cargo por boleto perdido, el formulario muestra una casilla para sumarlo.
+- **Reglas de cobro:** la pantalla COBRO solo aparece para un administrador (en la demo, para cualquiera). Los cambios valen para las salidas siguientes; los cobros hechos no cambian.
 - **Varios usuarios:** la vista se refresca cada 30 segundos y al volver a la pestaña. Si dos personas usan el mismo slot o la misma placa a la vez, la API rechaza la segunda y la aplicación muestra el mensaje.
 - **Perfil:** el nombre y el correo los cambia un administrador; cada persona puede cambiar su contraseña (mínimo 8 caracteres) y el idioma.
 - **Datos de la versión anterior:** la versión que guardaba todo en el navegador dejaba un usuario con contraseña en `cp_user`; ahora se borra al abrir la aplicación.
@@ -200,6 +202,7 @@ slotspot-mj-frontend/
 │   ├── login.css               # Estilos de la página de login
 │   ├── demo.css                # Aviso de modo demo
 │   ├── profile.css             # Estilos del modal de perfil
+│   ├── billing.css             # Estilos de la pantalla de reglas de cobro
 │   └── reports.css             # Estilos de los reportes de ganancias
 │
 └── js/                         # Lógica de la aplicación
@@ -210,7 +213,7 @@ slotspot-mj-frontend/
     ├── modo.js                 # Bandera del modo demo
     ├── demo.js                 # Datos de ejemplo, entrada y restablecimiento de la demo
     ├── store.js                # Almacén central de datos con suscripciones
-    ├── billing.js              # Cálculo de horas y cobro por tarifa
+    ├── billing.js              # Cálculo del cobro con gracia, fracción, tope y boleto perdido
     ├── plate.js                # Prefijos, saneamiento y validación de placas
     ├── utils.js                # escapeHTML y readJSON
     ├── i18n.js                 # Sistema de internacionalización (ES/EN)
@@ -221,7 +224,8 @@ slotspot-mj-frontend/
         ├── SlotsGrid.js        # Grilla visual de 20 espacios
         ├── EntryForm.js        # Formulario de registro/edición
         ├── IncomeReports.js    # Reportes de ganancias e historial
-        └── UserProfile.js      # Modal de perfil de usuario
+        ├── UserProfile.js      # Modal de perfil de usuario
+        └── BillingSettings.js  # Pantalla COBRO: reglas, tarifas y topes
 ```
 
 ---
@@ -267,7 +271,8 @@ Es la única puerta de acceso a los datos. En modo normal guarda en memoria lo q
 |--------|-------------|
 | `init()` | En la demo siembra tipos, servicios y usuario si faltan o son inválidos |
 | `cargar()` | En modo normal trae usuario, tipos y servicios de la API |
-| `registrarIngreso()`, `editarServicio()`, `darSalida()`, `cambiarPassword()` | Acciones asíncronas que usan la API o, en la demo, el navegador |
+| `registrarIngreso()`, `editarServicio()`, `darSalida(s, { boletoPerdido })`, `guardarReglas()`, `cambiarTarifa()`, `cambiarPassword()` | Acciones asíncronas que usan la API o, en la demo, el navegador |
+| `getReglas()`, `cotizar(s, boletoPerdido)`, `puedeEditarCobro()` | Reglas vigentes, cobro estimado si sale ahora y si el usuario puede ver la pantalla COBRO |
 | `subscribe(fn)` | Registra un listener que se ejecuta tras cada cambio; devuelve la función para cancelarlo |
 | `getTypes()`, `getServices()`, `getActiveServices()`, `getFinishedServices()`, `getUser()` | Lecturas seguras |
 | `addService(s)`, `updateService(s)`, `saveUser(u)` | Escrituras que notifican a los suscriptores |
@@ -276,7 +281,8 @@ Si el JSON guardado está dañado, las lecturas devuelven un valor por defecto e
 
 | Clave | Contenido |
 |-------|-----------|
-| `cp_demo_types` | Tipos de vehículo de la demo con código, nombre y tarifa |
+| `cp_demo_types` | Tipos de vehículo de la demo con código, nombre, tarifa y tope diario |
+| `cp_demo_reglas` | Reglas de cobro de la demo |
 | `cp_demo_services` | Servicios de la demo |
 | `cp_demo_user` | Visitante de la demo, sin contraseña |
 
@@ -307,9 +313,13 @@ Guarda en `sessionStorage` si la sesion actual es la demo (`esDemo`, `activarDem
 
 Una sola implementación del cálculo, usada por el formulario al mostrar el total y al dar salida:
 
-- `billableHours(entrada, salida)`: horas a cobrar, redondeadas hacia arriba con mínimo 1. Una fecha inválida o una salida anterior a la entrada cuentan como 1 hora.
-- `getRate(tipo, tipos)`: tarifa del tipo leída de `cp_types`. Devuelve `null` si el tipo no existe o la tarifa no es un número válido.
-- `calculateCharge(entrada, salida, tipo, tipos)`: devuelve `{ hours, rate, total }` o `null` si no hay tarifa. El total se calcula en centavos para evitar errores de coma flotante.
+Es el mismo cálculo que hace la base de datos (`calcular_total`), y las pruebas usan los mismos casos en los dos lados.
+
+- `minutosIniciados(entrada, salida)`: cada minuto iniciado cuenta completo.
+- `billableHours(entrada, salida)`: horas de estancia, redondeadas hacia arriba con mínimo 1. Una fecha inválida o una salida anterior a la entrada cuentan como 1 hora.
+- `getRate(tipo, tipos)` y `getTope(tipo, tipos)`: tarifa y tope diario del tipo. Devuelven `null` si no existen o no son números válidos.
+- `calculateCharge(entrada, salida, tipo, tipos, reglas, boletoPerdido)`: devuelve `{ hours, minutes, rate, total, cargo }` o `null` si no hay tarifa. Sin reglas cobra como siempre: cada hora iniciada, mínimo una. El total se calcula en centavos para evitar errores de coma flotante.
+- Reglas: dentro de los minutos de gracia el tiempo no se cobra; pasada la gracia se cobra desde la entrada por fracciones iniciadas (mínimo una); con tope, cada 24 horas cuestan como máximo el tope; el boleto perdido se suma al final.
 
 Si no hay tarifa definida, el formulario lo avisa y no permite dar salida, en lugar de cobrar un valor inventado.
 
@@ -427,7 +437,7 @@ Muestra:
   - Duración calculada (ej: "2h 30m")
   - Total pagado
 
-El cálculo del cobro se basa en: `horas × tarifa_del_tipo`, con la tarifa leída de `cp_types` (ver `js/billing.js`).
+El total de cada servicio es el que se cobró al dar salida, con las reglas de ese momento (ver `js/billing.js`).
 
 ---
 
@@ -581,7 +591,7 @@ El nombre y el correo se muestran pero no se editan aquí: los cambia un adminis
 ### Dar Salida (Cobro)
 
 1. Clic en un slot ocupado → se abre el formulario en modo edición
-2. Se muestra el total a cobrar: `horas_de_permanencia × tarifa_del_tipo`
+2. Se muestra el total estimado con las reglas vigentes y, si hay cargo por boleto perdido, una casilla para sumarlo
 3. Clic en "Dar Salida (Cobrar)" → la API cierra el servicio y registra el pago con su propia hora
 4. El slot se libera y el pago se registra en el historial
 

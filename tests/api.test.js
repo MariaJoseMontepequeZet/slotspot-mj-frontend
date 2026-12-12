@@ -60,4 +60,22 @@ describe('cliente de la API', () => {
         const fetchFn = async () => ({ ok: true, status: 204 });
         expect(await pedir('/auth/password', { metodo: 'POST', cuerpo: {}, fetchFn })).toBeNull();
     });
+
+    it('salida, reglas y tarifas usan la ruta y el cuerpo esperados', async () => {
+        const fetchMock = vi.fn(async () => respuesta({}));
+        vi.stubGlobal('fetch', fetchMock);
+        await api.salida(7);
+        await api.salida(7, true);
+        await api.reglas();
+        await api.guardarReglas({ gracia_minutos: 5 });
+        await api.cambiarTarifa('AUT', '12.00', null);
+        const llamadas = fetchMock.mock.calls.map(([url, op]) => [url, op.method, op.body]);
+        expect(llamadas).toEqual([
+            ['/api/servicios/7/salida', 'POST', '{"boleto_perdido":false}'],
+            ['/api/servicios/7/salida', 'POST', '{"boleto_perdido":true}'],
+            ['/api/cobro/reglas', 'GET', undefined],
+            ['/api/cobro/reglas', 'PUT', '{"gracia_minutos":5}'],
+            ['/api/tipos/AUT/tarifa', 'PUT', '{"tarifa_hora":"12.00","tope_diario":null}'],
+        ]);
+    });
 });

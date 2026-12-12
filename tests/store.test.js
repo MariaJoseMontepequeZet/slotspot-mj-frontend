@@ -157,6 +157,41 @@ describe('store en la demo (datos en el navegador)', () => {
             expect(await store.darSalida(ingreso)).toBeNull();
         });
 
+        it('aplica en la demo las reglas y el boleto perdido guardados', async () => {
+            await store.guardarReglas({ gracia: 15, fraccion: 15, cargo: '50' });
+            await store.cambiarTarifa('AUT', '20', '');
+            expect(store.getReglas()).toEqual({ gracia: 15, fraccion: 15, cargo: '50.00' });
+            const ingreso = await store.registrarIngreso({
+                placa: 'P-123ABC',
+                tipo: 'Automóvil',
+                slot: 4,
+            });
+            const finalizado = await store.darSalida(ingreso, { boletoPerdido: true });
+            // Sale dentro de la gracia: solo paga el boleto perdido.
+            expect(finalizado).toMatchObject({ total: '50.00', boletoPerdido: true });
+        });
+
+        it('la demo se puede editar y restablecer las reglas', async () => {
+            expect(store.puedeEditarCobro()).toBe(true);
+            await store.guardarReglas({ gracia: 5, fraccion: 30, cargo: '1' });
+            await store.cambiarTarifa('MOT', '6', '30');
+            expect(store.getTypes().find((t) => t.codigo === 'MOT')).toMatchObject({
+                tarifa: '6.00',
+                tope: '30.00',
+            });
+            store.reiniciar();
+            expect(store.getReglas()).toEqual({ gracia: 0, fraccion: 60, cargo: '0.00' });
+            expect(store.getTypes().find((t) => t.codigo === 'MOT').tarifa).toBe('5.00');
+        });
+
+        it('ignora reglas guardadas que no son validas', () => {
+            localStorage.setItem(
+                'cp_demo_reglas',
+                JSON.stringify({ gracia: 999, fraccion: 7, cargo: 'x' }),
+            );
+            expect(store.getReglas()).toEqual({ gracia: 0, fraccion: 60, cargo: '0.00' });
+        });
+
         it('no permite cambiar la contrasena en la demo', async () => {
             await expect(store.cambiarPassword('a', 'b')).rejects.toThrow();
         });
@@ -186,9 +221,29 @@ describe('store en la demo (datos en el navegador)', () => {
 
 describe('store con la API', () => {
     const TIPOS = [
-        { id: 1, codigo: 'AUT', nombre: 'Automóvil', prefijo_placa: 'P', tarifa_hora: '15.00' },
-        { id: 2, codigo: 'MOT', nombre: 'Moto', prefijo_placa: 'M', tarifa_hora: '5.00' },
+        {
+            id: 1,
+            codigo: 'AUT',
+            nombre: 'Automóvil',
+            prefijo_placa: 'P',
+            tarifa_hora: '15.00',
+            tope_diario: null,
+        },
+        {
+            id: 2,
+            codigo: 'MOT',
+            nombre: 'Moto',
+            prefijo_placa: 'M',
+            tarifa_hora: '5.00',
+            tope_diario: '40.00',
+        },
     ];
+    const REGLAS = {
+        gracia_minutos: 15,
+        fraccion_minutos: 30,
+        cargo_boleto_perdido: '50.00',
+        actualizado_en: '2026-12-12T10:00:00Z',
+    };
     const ACTIVO = {
         id: 7,
         placa: 'P-123ABC',
@@ -211,6 +266,13 @@ describe('store con la API', () => {
         fetchMock = vi.fn(async (url, opciones) => {
             if (url === '/api/auth/yo') return respuesta({ nombre: 'Ana', email: 'ana@x.com' });
             if (url === '/api/tipos') return respuesta(TIPOS);
+            if (url === '/api/cobro/reglas' && opciones.method === 'GET') return respuesta(REGLAS);
+            if (url === '/api/cobro/reglas')
+                return respuesta({ ...REGLAS, ...JSON.parse(opciones.body) });
+            if (url === '/api/tipos/AUT/tarifa') {
+                const cuerpo = JSON.parse(opciones.body);
+                return respuesta({ ...TIPOS[0], ...cuerpo });
+            }
             if (url === '/api/servicios' && opciones.method === 'GET') return respuesta([ACTIVO]);
             if (url === '/api/servicios') return respuesta({ ...ACTIVO, id: 8, slot: 5 }, 201);
             if (url === '/api/servicios/7/salida') {
@@ -237,9 +299,10 @@ describe('store con la API', () => {
         await store.cargar();
         expect(store.getUser().nombre).toBe('Ana');
         expect(store.getTypes()).toEqual([
-            { codigo: 'AUT', nombre: 'Automóvil', tarifa: '15.00' },
-            { codigo: 'MOT', nombre: 'Moto', tarifa: '5.00' },
+            { codigo: 'AUT', nombre: 'Automóvil', tarifa: '15.00', tope: null },
+            { codigo: 'MOT', nombre: 'Moto', tarifa: '5.00', tope: '40.00' },
         ]);
+        expect(store.getReglas()).toEqual({ gracia: 15, fraccion: 30, cargo: '50.00' });
         expect(store.getActiveServices()[0]).toMatchObject({ id: 7, placa: 'P-123ABC', slot: 3 });
         const [, opciones] = fetchMock.mock.calls[0];
         expect(opciones.headers.Authorization).toBe('Bearer token-de-prueba');
@@ -266,6 +329,88 @@ describe('store con la API', () => {
         expect(store.getActiveServices()).toHaveLength(0);
     });
 
+    it('darSalida envia si el boleto se perdio', async () => {
+        await store.cargar();
+        await store.darSalida(store.getActiveServices()[0], { boletoPerdido: true });
+        const llamada = fetchMock.mock.calls.find(([url]) => url === '/api/servicios/7/salida');
+        expect(JSON.parse(llamada[1].body)).toEqual({ boleto_perdido: true });
+    });
+
+    it('guardarReglas envia los nombres que espera la API', async () => {
+        await store.cargar();
+        const reglas = await store.guardarReglas({ gracia: 5, fraccion: 15, cargo: '20' });
+        const llamada = fetchMock.mock.calls.find(
+            ([url, op]) => url === '/api/cobro/reglas' && op.method === 'PUT',
+        );
+        expect(JSON.parse(llamada[1].body)).toEqual({
+            gracia_minutos: 5,
+            fraccion_minutos: 15,
+            cargo_boleto_perdido: '20.00',
+        });
+        expect(reglas).toEqual({ gracia: 5, fraccion: 15, cargo: '20.00' });
+    });
+
+    it('cambiarTarifa envia tarifa y tope, y null quita el tope', async () => {
+        await store.cargar();
+        await store.cambiarTarifa('AUT', '12.5', '');
+        const llamada = fetchMock.mock.calls.find(([url]) => url === '/api/tipos/AUT/tarifa');
+        expect(llamada[1].method).toBe('PUT');
+        expect(JSON.parse(llamada[1].body)).toEqual({ tarifa_hora: '12.50', tope_diario: null });
+        expect(store.getTypes()[0]).toMatchObject({ tarifa: '12.50', tope: null });
+    });
+
+    it('si la API no tiene reglas de cobro, sigue con las reglas iniciales', async () => {
+        const normal = fetchMock.getMockImplementation();
+        fetchMock.mockImplementation(async (url, opciones) =>
+            url === '/api/cobro/reglas'
+                ? respuesta({ error: { codigo: 'no_encontrado', mensaje: 'No existe.' } }, 404)
+                : normal(url, opciones),
+        );
+        await store.cargar();
+        expect(store.getReglas()).toEqual({ gracia: 0, fraccion: 60, cargo: '0.00' });
+        expect(store.getActiveServices()).toHaveLength(1);
+    });
+
+    it('refrescarCobro trae las reglas y tarifas vigentes, y si falla se queda con las que tenia', async () => {
+        await store.cargar();
+        const normal = fetchMock.getMockImplementation();
+        fetchMock.mockImplementation(async (url, opciones) =>
+            url === '/api/cobro/reglas'
+                ? respuesta({ ...REGLAS, cargo_boleto_perdido: '75.00' })
+                : normal(url, opciones),
+        );
+        await store.refrescarCobro();
+        expect(store.getReglas().cargo).toBe('75.00');
+        fetchMock.mockImplementation(async () => {
+            throw new TypeError('sin red');
+        });
+        await store.refrescarCobro();
+        expect(store.getReglas().cargo).toBe('75.00');
+        expect(store.getTypes()).toHaveLength(2);
+    });
+
+    it('cambiarTarifa no acepta un tope de cero', async () => {
+        await store.cargar();
+        await expect(store.cambiarTarifa('AUT', '10', '0')).rejects.toThrow();
+        expect(fetchMock.mock.calls.some(([url]) => url === '/api/tipos/AUT/tarifa')).toBe(false);
+    });
+
+    it('solo el administrador ve la pantalla de cobro', async () => {
+        await store.cargar();
+        expect(store.puedeEditarCobro()).toBe(false);
+        fetchMock.mockImplementationOnce(async () =>
+            respuesta({ nombre: 'Ana', email: 'ana@x.com', rol: 'admin' }),
+        );
+        await store.cargar();
+        expect(store.puedeEditarCobro()).toBe(true);
+    });
+
+    it('cambiarPassword llama a la API', async () => {
+        await store.cargar();
+        await store.cambiarPassword('vieja', 'nueva-clave').catch(() => {});
+        expect(fetchMock.mock.calls.some(([url]) => url === '/api/auth/password')).toBe(true);
+    });
+
     it('propaga el mensaje de error de la API', async () => {
         await store.cargar();
         await expect(
@@ -278,6 +423,7 @@ describe('store con la API', () => {
         store.cerrarSesion();
         expect(store.tieneSesionApi()).toBe(false);
         expect(store.getServices()).toEqual([]);
+        expect(store.getReglas()).toEqual({ gracia: 0, fraccion: 60, cargo: '0.00' });
     });
 
     it('convierte el total numerico de la API a texto con dos decimales', () => {

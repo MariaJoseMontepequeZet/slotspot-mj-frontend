@@ -1,6 +1,5 @@
 import { translations, getLang } from '../i18n.js';
 import { store } from '../store.js';
-import { calculateCharge } from '../billing.js';
 import {
     buildPlate,
     getPrefix,
@@ -17,6 +16,12 @@ const PLATE_ERROR_KEYS = {
     letters: 'form_error_letters',
 };
 
+// Duracion de la estancia, sin redondear a horas: con fracciones, las horas confunden.
+const textoEstancia = (t, minutos) =>
+    minutos < 60
+        ? t.stay_minutes.replace('{min}', minutos)
+        : t.stay_hours.replace('{h}', Math.floor(minutos / 60)).replace('{min}', minutos % 60);
+
 export class EntryForm extends HTMLElement {
     constructor() {
         super();
@@ -27,7 +32,57 @@ export class EntryForm extends HTMLElement {
     set editMode(s) {
         this._mode = 'edit';
         this._selected = s;
+        this._boletoPerdido = false;
         this.render();
+        // Un administrador pudo cambiar las reglas desde otro equipo: se cotiza con las
+        // vigentes sin tocar lo que el operador ya escribio en el formulario.
+        store.refrescarCobro().then(() => {
+            if (this._selected === s) this.renderCobro();
+        });
+    }
+
+    // Lo que se cobraria si sale ahora. El total definitivo lo calcula el servidor.
+    textoCobro(t) {
+        const charge = store.cotizar(this._selected, this._boletoPerdido);
+        if (!charge) return t.billing_rate_missing;
+        const extra = this._boletoPerdido ? ` ${t.billing_lost_included}` : '';
+        return `${t.edit_total_charge} Q${charge.total} (${textoEstancia(t, charge.minutes)})${extra}`;
+    }
+
+    htmlCobro(t) {
+        const { cargo } = store.getReglas();
+        // Si el cargo ya no existe, no se puede seguir marcando el boleto como perdido.
+        if (!(Number(cargo) > 0)) this._boletoPerdido = false;
+        const lostHTML =
+            Number(cargo) > 0
+                ? `
+                <label class="lost-ticket">
+                    <input type="checkbox" id="lostTicket" ${this._boletoPerdido ? 'checked' : ''}>
+                    ${t.billing_lost_ticket.replace('{monto}', `Q${cargo}`)}
+                </label>`
+                : '';
+        return `${lostHTML}
+                <div class="price-tag" id="priceTag">
+                    ${this.textoCobro(t)}
+                </div>`;
+    }
+
+    // Vuelve a dibujar solo la parte del cobro.
+    renderCobro() {
+        const caja = this.shadowRoot.getElementById('billBox');
+        if (!caja) return;
+        const t = translations[getLang()] || translations['es'];
+        caja.innerHTML = this.htmlCobro(t);
+        this.bindLostTicket(t);
+    }
+
+    bindLostTicket(t) {
+        const lostTicket = this.shadowRoot.getElementById('lostTicket');
+        if (lostTicket)
+            lostTicket.onchange = () => {
+                this._boletoPerdido = lostTicket.checked;
+                this.shadowRoot.getElementById('priceTag').textContent = this.textoCobro(t);
+            };
     }
 
     connectedCallback() {
@@ -60,20 +115,7 @@ export class EntryForm extends HTMLElement {
             parsedNums = parsed.nums;
             parsedLetters = parsed.letters;
 
-            const charge = calculateCharge(
-                this._selected.entrada,
-                new Date(),
-                this._selected.tipo,
-                store.getTypes(),
-            );
-            const priceText = charge
-                ? `${t.edit_total_charge} Q${charge.total} (${charge.hours}h)`
-                : t.billing_rate_missing;
-
-            billHTML = `
-                <div class="price-tag">
-                    ${priceText}
-                </div>`;
+            billHTML = `<div id="billBox">${this.htmlCobro(t)}</div>`;
         }
 
         this.shadowRoot.innerHTML = `
@@ -247,11 +289,15 @@ export class EntryForm extends HTMLElement {
         const cancelBtn = this.shadowRoot.getElementById('cancelBtn');
         if (cancelBtn) cancelBtn.onclick = () => this.clear();
 
+        this.bindLostTicket(t);
+
         // Botón dar salida: el cobro definitivo lo calcula el servidor
         if (exitBtn)
             exitBtn.onclick = () =>
                 ejecutar(async () => {
-                    const finalizado = await store.darSalida(this._selected);
+                    const finalizado = await store.darSalida(this._selected, {
+                        boletoPerdido: Boolean(this._boletoPerdido),
+                    });
                     if (!finalizado) {
                         this.showError(t.billing_rate_missing);
                         return false;
@@ -263,6 +309,7 @@ export class EntryForm extends HTMLElement {
     clear() {
         this._mode = 'insert';
         this._selected = null;
+        this._boletoPerdido = false;
         this.render();
     }
 }

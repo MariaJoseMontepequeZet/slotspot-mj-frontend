@@ -8,6 +8,7 @@ import './components/EntryForm.js';
 import './components/SlotsGrid.js';
 import './components/IncomeReports.js';
 import './components/UserProfile.js';
+import './components/BillingSettings.js';
 import './components/LoginPage.js';
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -88,8 +89,16 @@ document.addEventListener('DOMContentLoaded', () => {
         mainContent.appendChild(document.createElement('user-profile'));
     };
 
+    const renderBilling = () => {
+        mainContent.innerHTML = '';
+        mainContent.className = 'reports-view';
+        mainContent.style.display = 'block';
+        mainContent.appendChild(document.createElement('billing-settings'));
+    };
+
     // ===== NAVEGACIÓN =====
     window.addEventListener('show-dashboard', renderDashboard);
+    window.addEventListener('open-billing', renderBilling);
     window.addEventListener('open-reports', renderReports);
     window.addEventListener('open-profile', renderProfile);
 
