@@ -106,21 +106,52 @@ document.addEventListener('DOMContentLoaded', () => {
         renderDashboard();
     };
 
+    // ===== DATOS DEL SERVIDOR =====
+    // Varias personas pueden usar el parqueo a la vez: se refresca cada 30 segundos
+    // y al volver a la pestaña.
+    let refresco = null;
+    const refrescar = () => {
+        if (isLoggedIn() && !esDemo()) store.cargar().catch(() => {});
+    };
+    const iniciarRefresco = () => {
+        clearInterval(refresco);
+        if (!esDemo()) refresco = setInterval(refrescar, 30000);
+    };
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') refrescar();
+    });
+
     // Logout
-    window.addEventListener('logout', () => {
+    const cerrarSesion = () => {
+        clearInterval(refresco);
         sesion.removeItem('cp_logged_in');
+        store.cerrarSesion();
         desactivarDemo();
         actualizarAvisoDemo();
         showLogin();
+    };
+    window.addEventListener('logout', cerrarSesion);
+    window.addEventListener('sesion-expirada', () => {
+        if (!esDemo()) cerrarSesion();
     });
+    window.addEventListener('login-success', iniciarRefresco);
 
     // ===== INICIAR =====
     if (demoPedidaPorUrl() && !esDemo()) {
         entrarDemo();
         showApp();
-    } else if (isLoggedIn()) {
+    } else if (isLoggedIn() && esDemo()) {
         showApp();
+    } else if (isLoggedIn() && store.tieneSesionApi()) {
+        store
+            .cargar()
+            .then(() => {
+                showApp();
+                iniciarRefresco();
+            })
+            .catch(cerrarSesion);
     } else {
+        sesion.removeItem('cp_logged_in');
         showLogin();
     }
 });

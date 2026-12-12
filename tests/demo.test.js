@@ -39,6 +39,7 @@ describe('modo demo', () => {
 
 describe('datos de ejemplo', () => {
     const tipos = () => {
+        activarDemo();
         store.init();
         return store.getTypes();
     };
@@ -134,10 +135,7 @@ describe('entrar a la demo', () => {
 
         expect(localStorage.getItem('cp_services')).toBe(antes);
         expect(localStorage.getItem('cp_demo_services')).not.toBeNull();
-
-        desactivarDemo();
-        expect(store.getServices()).toHaveLength(1);
-        expect(store.getServices()[0].placa).toBe('P-111AAA');
+        expect(JSON.parse(antes)[0].placa).toBe('P-111AAA');
     });
 
     it('entrar otra vez no duplica ni pisa los datos de la demo', () => {
@@ -153,9 +151,10 @@ describe('entrar a la demo', () => {
         expect(store.getServices()).toHaveLength(16);
     });
 
-    it('en la demo el usuario es el administrador de ejemplo', () => {
+    it('en la demo el usuario es un visitante sin contrasena', () => {
         entrarDemo();
-        expect(store.getUser().email).toBe('admin@slotspotmj.com');
+        expect(store.getUser().email).toBe('demo@slotspotmj.com');
+        expect(store.getUser()).not.toHaveProperty('password');
     });
 
     it('sembrar no reemplaza datos que ya existen', () => {
@@ -190,7 +189,7 @@ describe('restablecer la demo', () => {
 
         expect(store.getServices()).toHaveLength(15);
         expect(store.getServices().some((s) => s.placa === 'P-555EEE')).toBe(false);
-        expect(store.getUser().email).toBe('admin@slotspotmj.com');
+        expect(store.getUser().email).toBe('demo@slotspotmj.com');
         expect(esDemo()).toBe(true);
     });
 
@@ -212,9 +211,9 @@ describe('restablecer la demo', () => {
             slot: 1,
             estado: 'activo',
         });
+        const antes = localStorage.getItem('cp_services');
         entrarDemo();
         restablecerDemo();
-        desactivarDemo();
-        expect(store.getServices()).toHaveLength(1);
+        expect(localStorage.getItem('cp_services')).toBe(antes);
     });
 });
