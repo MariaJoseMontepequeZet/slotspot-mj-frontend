@@ -1,5 +1,6 @@
 import { almacen, sesion } from '../almacen.js';
 import { translations, getLang } from '../i18n.js';
+import { api } from '../api.js';
 import { store } from '../store.js';
 import { escapeHTML } from '../utils.js';
 
@@ -82,7 +83,7 @@ export class LoginPage extends HTMLElement {
             }
         };
 
-        form.onsubmit = (e) => {
+        form.onsubmit = async (e) => {
             e.preventDefault();
 
             const email = emailInput.value.trim();
@@ -91,22 +92,32 @@ export class LoginPage extends HTMLElement {
             if (!email) return this.showError(t.login_error_no_email);
             if (!password) return this.showError(t.login_error_no_password);
 
-            const user = store.getUser();
-
-            if (email === user.email && password === user.password) {
-                if (rememberCheck.checked) {
-                    almacen.setItem('cp_saved_email', email);
-                } else {
-                    almacen.removeItem('cp_saved_email');
-                }
-
-                sesion.setItem('cp_logged_in', 'true');
-                window.dispatchEvent(new CustomEvent('login-success'));
-            } else {
-                this.showError(t.login_error_credentials);
+            const loginBtn = this.shadowRoot.getElementById('loginBtn');
+            loginBtn.disabled = true;
+            try {
+                await api.login(email, password);
+                await store.cargar();
+            } catch (error) {
+                store.cerrarSesion();
+                loginBtn.disabled = false;
+                const mensaje =
+                    error?.codigo === 'credenciales_invalidas'
+                        ? t.login_error_credentials
+                        : error?.message || t.api_error_generic;
+                this.showError(mensaje);
                 passInput.value = '';
                 passInput.focus();
+                return;
             }
+
+            if (rememberCheck.checked) {
+                almacen.setItem('cp_saved_email', email);
+            } else {
+                almacen.removeItem('cp_saved_email');
+            }
+
+            sesion.setItem('cp_logged_in', 'true');
+            window.dispatchEvent(new CustomEvent('login-success'));
         };
     }
 
