@@ -89,5 +89,16 @@ export const api = {
             metodo: 'PATCH',
             cuerpo: { placa, tipo_codigo: tipoCodigo },
         }),
-    salida: (id) => pedir(`/servicios/${encodeURIComponent(id)}/salida`, { metodo: 'POST' }),
+    salida: (id, boletoPerdido = false) =>
+        pedir(`/servicios/${encodeURIComponent(id)}/salida`, {
+            metodo: 'POST',
+            cuerpo: { boleto_perdido: boletoPerdido },
+        }),
+    reglas: () => pedir('/cobro/reglas'),
+    guardarReglas: (reglas) => pedir('/cobro/reglas', { metodo: 'PUT', cuerpo: reglas }),
+    cambiarTarifa: (codigo, tarifa, tope) =>
+        pedir(`/tipos/${encodeURIComponent(codigo)}/tarifa`, {
+            metodo: 'PUT',
+            cuerpo: { tarifa_hora: tarifa, tope_diario: tope },
+        }),
 };

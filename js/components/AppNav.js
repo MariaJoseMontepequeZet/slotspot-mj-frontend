@@ -82,6 +82,7 @@ export class AppNav extends HTMLElement {
                     <div class="nav-actions">
                         <button id="btnHome" class="btn-nav">${t.nav_home}</button>
                         <button id="btnReports" class="btn-nav">${t.nav_reports}</button>
+                        ${store.puedeEditarCobro() ? `<button id="btnBilling" class="btn-nav">${t.nav_billing}</button>` : ''}
                     </div>
                     
                     <button id="btnProfile" class="user-profile-btn">
@@ -110,6 +111,14 @@ export class AppNav extends HTMLElement {
                 new CustomEvent('open-reports', { bubbles: true, composed: true }),
             );
         };
+
+        const btnBilling = this.shadowRoot.getElementById('btnBilling');
+        if (btnBilling)
+            btnBilling.onclick = () => {
+                window.dispatchEvent(
+                    new CustomEvent('open-billing', { bubbles: true, composed: true }),
+                );
+            };
 
         this.shadowRoot.getElementById('btnProfile').onclick = () => {
             window.dispatchEvent(
