@@ -9,6 +9,7 @@ import {
     validatePlate,
 } from '../plate.js';
 import { TOTAL_SLOTS } from '../config.js';
+import { htmlRecibo, htmlTicketEntrada, impresora } from '../ticket.js';
 
 const PLATE_ERROR_KEYS = {
     incomplete: 'form_error_incomplete',
@@ -33,6 +34,7 @@ export class EntryForm extends HTMLElement {
         this._mode = 'edit';
         this._selected = s;
         this._boletoPerdido = false;
+        this._ultimo = null;
         this.render();
         // Un administrador pudo cambiar las reglas desde otro equipo: se cotiza con las
         // vigentes sin tocar lo que el operador ya escribio en el formulario.
@@ -89,6 +91,42 @@ export class EntryForm extends HTMLElement {
         this.render();
     }
 
+    // Despues de un ingreso o una salida, ofrece imprimir el ticket o el recibo.
+    mostrarImpresion(tipo, servicio) {
+        this._ultimo = { tipo, servicio };
+        const t = translations[getLang()] || translations['es'];
+        const caja = this.shadowRoot.getElementById('printBar');
+        if (!caja) return;
+        const texto =
+            tipo === 'ticket'
+                ? t.print_entry_done.replace('{placa}', servicio.placa)
+                : t.print_exit_done
+                      .replace('{placa}', servicio.placa)
+                      .replace('{total}', `Q${Number(servicio.total || 0).toFixed(2)}`);
+        caja.innerHTML = `
+            <span class="print-text"></span>
+            <button type="button" id="printBtn">${tipo === 'ticket' ? t.print_ticket : t.print_receipt}</button>
+            <button type="button" id="printClose" class="print-close" aria-label="${t.print_close}">×</button>`;
+        caja.querySelector('.print-text').textContent = texto;
+        caja.hidden = false;
+        this.shadowRoot.getElementById('printBtn').onclick = () => this.imprimirUltimo();
+        this.shadowRoot.getElementById('printClose').onclick = () => {
+            this._ultimo = null;
+            caja.hidden = true;
+        };
+    }
+
+    imprimirUltimo() {
+        if (!this._ultimo) return;
+        const t = translations[getLang()] || translations['es'];
+        const { tipo, servicio } = this._ultimo;
+        impresora.imprimir(
+            tipo === 'ticket'
+                ? htmlTicketEntrada(servicio, t, getLang(), store.getReglas().cargo)
+                : htmlRecibo(servicio, t, getLang()),
+        );
+    }
+
     // Mostrar mensaje de error inline
     showError(msg) {
         const errorBox = this.shadowRoot.getElementById('errorMsg');
@@ -125,6 +163,7 @@ export class EntryForm extends HTMLElement {
 
                 <!-- Mensaje de error inline -->
                 <div id="errorMsg" class="error-msg" style="display:none;"></div>
+                <div id="printBar" class="print-bar" role="status" hidden></div>
                 
                 <label>${t.form_type}</label>
                 <select id="tipo">
@@ -159,6 +198,7 @@ export class EntryForm extends HTMLElement {
                     <button id="exitBtn" style="background:#ff4d4d; color:white; border:none; padding:10px; border-radius:8px; width:100%; margin-top:10px; cursor:pointer; font-weight:bold;">
                         ${t.btn_exit}
                     </button>
+                    <button id="reprintBtn" type="button" class="reprint-btn">${t.reprint_ticket}</button>
                     <button id="cancelBtn" style="background:transparent; color:#b0a0ca; border:none; width:100%; margin-top:5px; cursor:pointer;">
                         ${t.btn_cancel}
                     </button>`
@@ -212,12 +252,16 @@ export class EntryForm extends HTMLElement {
         const exitBtn = this.shadowRoot.getElementById('exitBtn');
 
         // Ejecuta una accion del store mostrando el error de la API si falla.
-        const ejecutar = async (accion) => {
+        const ejecutar = async (accion, despues) => {
             const botones = [mainBtn, exitBtn].filter(Boolean);
             botones.forEach((boton) => (boton.disabled = true));
             try {
                 const resultado = await accion();
-                if (resultado !== false) return this.clear();
+                if (resultado !== false) {
+                    this.clear();
+                    if (despues) despues(resultado);
+                    return;
+                }
                 botones.forEach((boton) => (boton.disabled = false));
             } catch (error) {
                 this.showError(error?.message || t.api_error_generic);
@@ -282,7 +326,10 @@ export class EntryForm extends HTMLElement {
                 );
             }
 
-            return ejecutar(() => store.registrarIngreso({ placa, tipo, slot }));
+            return ejecutar(
+                () => store.registrarIngreso({ placa, tipo, slot }),
+                (servicio) => this.mostrarImpresion('ticket', servicio),
+            );
         };
 
         // Botón cancelar
@@ -294,22 +341,33 @@ export class EntryForm extends HTMLElement {
         // Botón dar salida: el cobro definitivo lo calcula el servidor
         if (exitBtn)
             exitBtn.onclick = () =>
-                ejecutar(async () => {
-                    const finalizado = await store.darSalida(this._selected, {
-                        boletoPerdido: Boolean(this._boletoPerdido),
-                    });
-                    if (!finalizado) {
-                        this.showError(t.billing_rate_missing);
-                        return false;
-                    }
-                    return true;
-                });
+                ejecutar(
+                    async () => {
+                        const finalizado = await store.darSalida(this._selected, {
+                            boletoPerdido: Boolean(this._boletoPerdido),
+                        });
+                        if (!finalizado) {
+                            this.showError(t.billing_rate_missing);
+                            return false;
+                        }
+                        return finalizado;
+                    },
+                    (finalizado) => this.mostrarImpresion('recibo', finalizado),
+                );
+
+        const reprintBtn = this.shadowRoot.getElementById('reprintBtn');
+        if (reprintBtn)
+            reprintBtn.onclick = () =>
+                impresora.imprimir(
+                    htmlTicketEntrada(this._selected, t, getLang(), store.getReglas().cargo),
+                );
     }
 
     clear() {
         this._mode = 'insert';
         this._selected = null;
         this._boletoPerdido = false;
+        this._ultimo = null;
         this.render();
     }
 }

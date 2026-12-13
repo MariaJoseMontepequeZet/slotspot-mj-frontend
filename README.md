@@ -37,6 +37,7 @@
 - **Registro de vehículos** — con prefijo automático por tipo y validación de placa
 - **20 slots visuales** — con etiqueta del tipo de vehículo y estado ocupado/libre
 - **Reglas de cobro configurables** — minutos de gracia, cobro por fracción (5 a 60 minutos), tope diario por tipo y cargo por boleto perdido, editables por el administrador en la pantalla COBRO
+- **Ticket y recibo imprimibles** — ticket de entrada al registrar un vehículo, recibo de pago al dar salida, reimpresión del ticket y recibo de cualquier salida desde el historial, en formato de impresora térmica de 80 mm
 - **Reportes de ganancias** — con hora de entrada, salida, duración y total por vehículo
 - **Perfil editable** — cambio de nombre, correo, contraseña e idioma (ES/EN)
 - **Validaciones completas** — slots duplicados, placas duplicadas, caracteres especiales
@@ -100,11 +101,12 @@ Las pruebas viven en `tests/` y usan Vitest con jsdom, de modo que `localStorage
 |---------|--------------|
 | `tests/billing.test.js` | Horas cobradas, tarifas inválidas, totales sin errores de coma flotante y los mismos casos de gracia, fracción, tope y boleto perdido que prueba la base de datos |
 | `tests/cobro-componentes.test.js` | Pantalla COBRO (guardar reglas, tarifas y topes, validar montos) y la casilla de boleto perdido al dar salida |
+| `tests/ticket.test.js` | Contenido del ticket y del recibo, escape de datos, cargo por boleto perdido, impresión con iframe oculto y los botones de imprimir, reimprimir y recibo en la app |
 | `tests/utils.test.js` | `escapeHTML` con etiquetas, comillas y cierre de atributos, y `readJSON` con datos dañados o de otro tipo |
 | `tests/plate.test.js` | Prefijos por tipo, saneamiento de dígitos y letras, lectura de placas existentes y validación |
 | `tests/store.test.js` | Siembra de datos, lecturas seguras, altas, ediciones, suscripciones y cambios desde otra pestaña |
 
-Los módulos con lógica (`billing.js`, `plate.js`, `store.js` y `utils.js`) tienen 100 % de cobertura de líneas. La pantalla COBRO y la casilla de boleto perdido tienen pruebas con jsdom; el resto de los componentes se verifica a mano en el navegador.
+Los módulos con lógica (`billing.js`, `plate.js`, `store.js`, `ticket.js` y `utils.js`) tienen 100 % de cobertura de líneas. La pantalla COBRO y la casilla de boleto perdido tienen pruebas con jsdom; el resto de los componentes se verifica a mano en el navegador.
 
 El workflow `.github/workflows/ci.yml` ejecuta ESLint, la verificación de formato y las pruebas en cada pull request hacia `dev` o `main` y en cada push a `dev`. Corre en los servidores de GitHub, no en el servidor propio, por lo que el código de un pull request nunca se ejecuta allí.
 
@@ -214,6 +216,7 @@ slotspot-mj-frontend/
     ├── demo.js                 # Datos de ejemplo, entrada y restablecimiento de la demo
     ├── store.js                # Almacén central de datos con suscripciones
     ├── billing.js              # Cálculo del cobro con gracia, fracción, tope y boleto perdido
+    ├── ticket.js               # Ticket de entrada, recibo de pago e impresión
     ├── plate.js                # Prefijos, saneamiento y validación de placas
     ├── utils.js                # escapeHTML y readJSON
     ├── i18n.js                 # Sistema de internacionalización (ES/EN)

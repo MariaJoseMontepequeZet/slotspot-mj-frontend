@@ -1,6 +1,7 @@
 import { translations, getLang } from '../i18n.js';
 import { store } from '../store.js';
 import { escapeHTML } from '../utils.js';
+import { htmlRecibo, impresora } from '../ticket.js';
 
 export class IncomeReports extends HTMLElement {
     constructor() {
@@ -116,12 +117,13 @@ export class IncomeReports extends HTMLElement {
                                     <th style="padding: 12px 8px; text-align: center;">${t.report_exit}</th>
                                     <th style="padding: 12px 8px; text-align: center;">${t.report_duration}</th>
                                     <th style="padding: 12px 8px; text-align: right;">${t.report_total}</th>
+                                    <th style="padding: 12px 8px; text-align: center;">${t.report_receipt}</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 ${
                                     pagos.length === 0
-                                        ? `<tr><td colspan="7" style="text-align:center; padding:30px; opacity:0.5;">${t.report_no_transactions}</td></tr>`
+                                        ? `<tr><td colspan="8" style="text-align:center; padding:30px; opacity:0.5;">${t.report_no_transactions}</td></tr>`
                                         : pagos
                                               .map(
                                                   (p) => `
@@ -133,6 +135,7 @@ export class IncomeReports extends HTMLElement {
                                         <td style="padding: 12px 8px; text-align: center; color: #f87171; font-size: 0.8rem;">${formatTime(p.salida)}</td>
                                         <td style="padding: 12px 8px; text-align: center; color: #b0a0ca; font-size: 0.8rem;">${calcDuration(p.entrada, p.salida)}</td>
                                         <td style="padding: 12px 8px; text-align: right; color: #deff9a; font-weight: 800;">Q${parseFloat(p.total || p.costo).toFixed(2)}</td>
+                                        <td style="padding: 12px 8px; text-align: center;"><button type="button" class="receipt-btn" data-id="${escapeHTML(p.id)}" aria-label="${t.print_receipt} ${escapeHTML(p.placa)}">${t.print_receipt}</button></td>
                                     </tr>
                                 `,
                                               )
@@ -144,6 +147,13 @@ export class IncomeReports extends HTMLElement {
                 </div>
             </div>
         `;
+
+        this.shadowRoot.querySelectorAll('.receipt-btn').forEach((boton) => {
+            boton.onclick = () => {
+                const servicio = pagos.find((p) => String(p.id) === boton.dataset.id);
+                if (servicio) impresora.imprimir(htmlRecibo(servicio, t, getLang()));
+            };
+        });
     }
 }
 if (!customElements.get('income-reports')) {
