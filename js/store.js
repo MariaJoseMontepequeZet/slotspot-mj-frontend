@@ -68,6 +68,7 @@ export const desdeApiServicio = (s) => ({
     horas: s.horas,
     total: s.total === null || s.total === undefined ? undefined : Number(s.total).toFixed(2),
     boletoPerdido: Number(s.cargo_boleto_perdido) > 0,
+    cargo: Number(s.cargo_boleto_perdido || 0).toFixed(2),
 });
 
 const codigoDeTipo = (nombre) =>
@@ -253,6 +254,7 @@ export const store = {
             salida: salida.toISOString(),
             slot: null,
             boletoPerdido,
+            cargo: cobro.cargo,
         };
         store.updateService(finalizado);
         return finalizado;

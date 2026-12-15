@@ -184,3 +184,52 @@ button:hover {
     padding: 0;
     accent-color: #ff4d4d;
 }
+
+.print-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: rgba(222, 255, 154, 0.12);
+    border: 1px solid #deff9a;
+    color: #deff9a;
+    font-size: 0.85rem;
+}
+
+.print-bar[hidden] {
+    display: none;
+}
+
+.print-bar .print-text {
+    flex: 1;
+}
+
+.print-bar #printBtn {
+    width: auto;
+    margin: 0;
+    padding: 6px 12px;
+}
+
+.print-bar .print-close {
+    width: auto;
+    margin: 0;
+    padding: 2px 8px;
+    background: transparent;
+    color: #b0a0ca;
+    border: none;
+    font-size: 1.1rem;
+    cursor: pointer;
+}
+
+.reprint-btn {
+    background: transparent;
+    color: #deff9a;
+    border: 1px solid #deff9a;
+    padding: 8px;
+    border-radius: 8px;
+    width: 100%;
+    margin-top: 10px;
+    cursor: pointer;
+}

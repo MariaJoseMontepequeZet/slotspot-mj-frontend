@@ -28,3 +28,17 @@
 .report-row:hover {
     background: rgba(157, 78, 221, 0.05);
 }
+
+.receipt-btn {
+    background: transparent;
+    color: #deff9a;
+    border: 1px solid #deff9a;
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 0.7rem;
+    cursor: pointer;
+}
+
+.receipt-btn:hover {
+    background: rgba(222, 255, 154, 0.15);
+}
